@@ -1,0 +1,5 @@
+/vendor/
+/composer.lock
+/ui/node_modules/
+*.sqlite*
+.env
