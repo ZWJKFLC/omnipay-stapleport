@@ -72,3 +72,5 @@ PHP 8.3 with omnipay/common 3.5.1, local SQLite and mobile Chromium. EUR 0.85 co
 <img src="./test-paid.png" width="240" alt="Mobile checkout after a testnet payment">
 
 Run `composer install`, `composer test`, then `cd ui && npm ci --ignore-scripts && npm test && npm run build`. The PHP tests replace the network transport with a local double. The bundled checkout is based on [Collect Checkout](https://github.com/ZWJKFLC/collect-checkout). See THIRD_PARTY.txt for licenses.
+
+Need help with setup or a test payment? Use `/ask` in [Collect support on Discord](https://discord.gg/R2mCNM9GgT). Keep keys, checkout links and customer details private.
