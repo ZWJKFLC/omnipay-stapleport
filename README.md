@@ -18,7 +18,7 @@ Use a single host with 64-bit PHP, cURL, PDO SQLite, synchronized time and outbo
 
 ```sh
 composer config repositories.stapleport vcs https://github.com/ZWJKFLC/omnipay-stapleport
-composer require zwjkflc/omnipay-stapleport:^0.1 php-http/guzzle7-adapter:^1
+composer require zwjkflc/omnipay-stapleport:^0.1.1 php-http/guzzle7-adapter:^1
 ```
 
 Create a new empty SQLite file outside the web root in a private, writable directory. Restrict access to the application and checkout processes. Use separate files for different stores, wallets and modes. Keep backups, including the active SQLite journal. Reusing or losing a database can disconnect a checkout from its original order.
@@ -33,6 +33,27 @@ php -S 127.0.0.1:18892 -t "$checkout" "$checkout/index.php"
 ```
 
 For production, use a dedicated HTTPS origin and route GET /pay/checkout/{key}/ and /pay/status/{key}/ to public/index.php. Pass these environment variables to PHP. Set SP_MODE=live and use a new private database. Disable response rewriting, caching and access logging of checkout keys. Rate-limit public requests. Never expose the parent folder or use a development server in production.
+
+## Upgrade to 0.1.1
+
+**Live checkout requires an order check.** Before deploying, set SP_ORDER_GUARD to the absolute path of a trusted PHP file outside the web root. Return a callable that reads your current order from the store database on every call. The checkout checks before and after network verification and before copying the address or submitting a payment. An absent live guard, a failed lookup, an exception or a result other than boolean true blocks the payment address. Test mode allows a missing guard for standalone trials.
+
+Adapt this example to your store. Use your own database bootstrap, column names and unpaid status. Return prices as exact decimal strings with two fractional digits. Keep the file private, with no output or redirects.
+
+```php
+<?php
+$db = require __DIR__.'/shop-pdo.php';
+return static function (array $terms, string $reference) use ($db): bool {
+    $query = $db->prepare('SELECT status, gateway, gateway_reference, amount, currency FROM orders WHERE id = ?');
+    $query->execute([$terms['transactionId']]);
+    $row = $query->fetch(PDO::FETCH_ASSOC);
+    return $row && $row['status'] === 'unpaid' && $row['gateway'] === 'stapleport'
+        && $row['gateway_reference'] === $reference && $row['amount'] === $terms['total']
+        && $row['currency'] === $terms['currency'];
+};
+```
+
+Keep each original database and mode available to the completion timer when changing wallets or networks. The timer verifies the saved treasury and invoice. An old checkout cannot offer a new payment to a changed wallet. A positive amount from either verification source keeps the address hidden even if the other source fails or a later check reports zero. Reconcile partial transfers with the customer before taking further payment.
 
 ## Merchant integration
 
@@ -61,7 +82,7 @@ $state = $response->getCode();
 $mayFulfill = $response->isSuccessful();
 ```
 
-Only fulfill on success and commit the paid transition exactly once inside your own order transaction. Repeat checks can return the same success. Keep pending and confirming orders open. Simulated payments never authorize delivery. Send expired orders, excess payments, late transfers and review states to reconciliation. Retry transport failures without issuing another payment request. No automatic refunds, browser return handler, inventory changes or merchant webhook are included.
+Only fulfill on success. Inside your order transaction recheck the current gateway, reference, amount, currency and unpaid state, then commit the paid transition exactly once. Repeat checks can return the same success. Keep pending and confirming orders open. Simulated payments never authorize delivery. Send expired orders, excess payments, late transfers and review states to reconciliation. Retry transport failures without issuing another payment request. No automatic refunds, browser return handler, inventory changes or merchant webhook are included.
 
 CNY and EUR use [Frankfurter ECB reference rates](https://frankfurter.dev/), rounded up to the next cent and frozen at creation. USD is quoted 1:1. The QR contains the address only. For live payments use [BSC USDT](https://bscscan.com/token/0x55d398326f99059ff775485246999027b3197955) and BNB for gas. The server checks Collect and chain data against the stored invoice and baseline. Receipt at the order address precedes [sweeping to the treasury](https://collect.stapleport.com/developers/guides/sweep-costs/). Review costs, liquidity and independent reconciliation before going live.
 

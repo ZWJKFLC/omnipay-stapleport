@@ -33,7 +33,7 @@ final class Store
         }
         $data = json_decode($row['payload'], true, 32, JSON_THROW_ON_ERROR);
         $i = $data['invoice'];
-        if ($i['chain'] !== $this->collect->chain || $i['treasury'] !== $this->treasury
+        if ($i['chain'] !== $this->collect->chain || !Collect::valid_treasury($i['treasury'])
             || $i['amount'] !== $data['quote']['amount']
             || ($this->test && $row['state'] === 'paid')
             || $i['id'] !== $row['ref'] || $data['terms']['transactionId'] !== $row['txn']) {
@@ -47,7 +47,8 @@ final class Store
         $txn = $terms['transactionId'];
         $order = $this->lookup('txn', $txn);
         if ($order !== null) {
-            if ($order['terms'] !== $terms || ($ref !== null && $order['invoice']['id'] !== $ref)) {
+            if ($order['terms'] !== $terms || ($ref === null && $order['invoice']['treasury'] !== $this->treasury)
+                || ($ref !== null && $order['invoice']['id'] !== $ref)) {
                 throw new RuntimeException('Order mismatch');
             }
             return $order;
@@ -69,25 +70,44 @@ final class Store
         if (!in_array($order['state'], ['pending','confirming'], true)) {
             return $order['state'];
         }
-        $state = $this->collect->check($order['invoice']);
+        $state = $this->collect->check($order['invoice'], function () use ($order): void {
+            $this->db->prepare("UPDATE sp_orders SET state='confirming' WHERE secret=? AND state='pending'")
+                ->execute([$order['key']]);
+        });
         if (!in_array($state, ['pending','confirming','expired','review',$this->test?'simulated':'paid'], true)) {
             throw new RuntimeException('Inconsistent state');
         }
-        $update = $this->db->prepare("UPDATE sp_orders SET state=?, checked=? WHERE secret=? AND state IN ('pending','confirming')");
-        $update->execute([$state,time(),$order['key']]);
+        $update = $this->db->prepare("UPDATE sp_orders SET state=CASE
+            WHEN state='confirming' AND ?='pending' THEN 'confirming'
+            WHEN state='confirming' AND ?='expired' THEN 'review'
+            ELSE ? END, checked=? WHERE secret=? AND state IN ('pending','confirming')");
+        $update->execute([$state,$state,$state,time(),$order['key']]);
         return $this->lookup('secret', $order['key'])['state'];
     }
 
-    public function view(string $key): array
+    public function view(string $key, ?callable $guard = null): array
     {
         $order = $this->lookup('secret', $key);
         if (!$order) {
             throw new RuntimeException('Unknown order');
         }
-        $state = $order['checked'] > time()-4 ? $order['state'] : $this->status($order);
         $i = $order['invoice'];
+        $check = function () use ($order, $i, $guard): void {
+            if ($i['treasury'] !== $this->treasury || (!$this->test && !$guard)
+                || ($guard && $guard($order['terms'], $i['id']) !== true)) {
+                throw new RuntimeException('Order unavailable');
+            }
+        };
+        if ($order['state'] === 'pending') {
+            $check();
+        }
+        $state = $this->status($order);
+        if ($state === 'pending') {
+            $check();
+            $state = $this->lookup('secret', $key)['state'];
+        }
         return [
-            'invoice'=>['id'=>$i['id'],'amount'=>$i['amount'],'address'=>$i['wallet'],'chainId'=>$i['chain'],
+            'invoice'=>['id'=>$i['id'],'amount'=>$i['amount'],'address'=>$state === 'pending' ? $i['wallet'] : null,'chainId'=>$i['chain'],
                 'expiresAt'=>$i['expires']*1000,'symbol'=>$this->test?'USDSP':'USDT',
                 'token'=>$this->test?'0x0000000000000000000000000000000000000000':'0x55d398326f99059fF775485246999027B3197955'],
             'state'=>$state === 'simulated'?'test_paid':$state, 'rate'=>$order['quote']['label'],

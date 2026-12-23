@@ -22,7 +22,14 @@ if ($m[1] === 'checkout') {
 header('Content-Type: application/json');
 try {
     $store = new Store((string)getenv('SP_DB'), (string)getenv('SP_TREASURY'), getenv('SP_MODE') !== 'live');
-    echo json_encode($store->view($m[2]), JSON_THROW_ON_ERROR);
+    $path = getenv('SP_ORDER_GUARD');
+    $guard = null;
+    if ($path !== false && $path !== '') {
+        if (!str_starts_with($path, '/') || !is_file($path) || !is_callable($guard = require $path)) {
+            throw new RuntimeException('Invalid order guard');
+        }
+    }
+    echo json_encode($store->view($m[2], $guard), JSON_THROW_ON_ERROR);
 } catch (Throwable) {
     http_response_code(503);
     echo '{}';

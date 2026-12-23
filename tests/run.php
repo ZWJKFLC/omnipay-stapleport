@@ -30,8 +30,12 @@ final class Collect
         ];
     }
 
-    public function check(array $invoice): string
+    public function check(array $invoice, ?callable $onReceipt = null): string
     {
+        if (self::$state === 'observed-failure') {
+            $onReceipt();
+            throw new \RuntimeException('RPC failed after API receipt');
+        }
         return self::$state;
     }
 }
@@ -98,4 +102,55 @@ foreach (['expired','review'] as $state) {
     ok(!$done($args)->isSuccessful() && !$done($args)->isPending());
 }
 ok(Quote::convert('EUR','0.85',['date'=>gmdate('Y-m-d'),'base'=>'EUR','quote'=>'USD','rate'=>'1.0704'])['amount']==='0.91');
+Collect::$state = 'pending';
+$liveStore = new Store($db, $config['treasury'], false);
+$purchase = $buy(['transactionId'=>'guard', 'testMode'=>false]);
+$secret = basename($purchase->getRedirectUrl());
+$ref = $purchase->getTransactionReference();
+$valid = static fn($input, $id) => $input === ['transactionId'=>'guard','total'=>'5.00','currency'=>'USD'] && $id === $ref;
+rejects(fn()=>$liveStore->view($secret));
+rejects(fn()=>$liveStore->view($secret, static fn()=>1));
+rejects(fn()=>$liveStore->view($secret, static fn()=>false));
+$reads = 0;
+$changed = static function () use (&$reads) { return ++$reads === 1; };
+rejects(fn()=>$liveStore->view($secret, $changed));
+ok($reads === 2);
+ok($liveStore->view($secret, $valid)['invoice']['address'] !== null);
+putenv('SP_TREASURY='.$config['treasury']);
+putenv('SP_DB='.$db);
+putenv('SP_MODE=live');
+putenv('SP_AUTOLOAD');
+putenv('SP_ORDER_GUARD');
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_SERVER['REQUEST_URI'] = '/pay/status/'.$secret.'/';
+$read = static function (): array {
+    http_response_code(200);
+    ob_start();
+    require __DIR__.'/../public/index.php';
+    return json_decode(ob_get_clean(), true, 8, JSON_THROW_ON_ERROR);
+};
+ok($read() === [] && http_response_code() === 503);
+putenv('SP_ORDER_GUARD='.__DIR__.'/guard.php');
+putenv('SP_TEST_REFERENCE='.$ref);
+ok($read()['state'] === 'pending' && http_response_code() === 200);
+putenv('SP_TEST_REFERENCE=another');
+ok($read() === [] && http_response_code() === 503);
+$wallet = '0x'.str_repeat('7',40);
+rejects(fn()=>(new Store($db,$wallet,false))->view($secret,$valid));
+Collect::$state = 'observed-failure';
+rejects(fn()=>$liveStore->view($secret,$valid));
+Collect::$state = 'pending';
+$view = $liveStore->view($secret,$valid);
+ok($view['state'] === 'confirming' && $view['invoice']['address'] === null);
+Collect::$state = 'paid';
+ok($done(['transactionId'=>'guard','transactionReference'=>$ref,'testMode'=>false,'treasury'=>$wallet])->isSuccessful());
+ok($liveStore->view($secret)['invoice']['address'] === null);
+Collect::$state = 'confirming';
+$test = $buy(['transactionId'=>'partial']);
+$testKey = basename($test->getRedirectUrl());
+ok($store->view($testKey)['invoice']['address'] === null);
+Collect::$state = 'pending';
+ok($store->view($testKey)['state'] === 'confirming');
+Collect::$state = 'expired';
+ok($store->view($testKey)['state'] === 'review');
 echo "$count checks passed\n";
