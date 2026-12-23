@@ -18,7 +18,7 @@ Use a single host with 64-bit PHP, cURL, PDO SQLite, synchronized time and outbo
 
 ```sh
 composer config repositories.stapleport vcs https://github.com/ZWJKFLC/omnipay-stapleport
-composer require zwjkflc/omnipay-stapleport:^0.1.1 php-http/guzzle7-adapter:^1
+composer require zwjkflc/omnipay-stapleport:^0.1.2 php-http/guzzle7-adapter:^1
 ```
 
 Create a new empty SQLite file outside the web root in a private, writable directory. Restrict access to the application and checkout processes. Use separate files for different stores, wallets and modes. Keep backups, including the active SQLite journal. Reusing or losing a database can disconnect a checkout from its original order.
@@ -34,7 +34,9 @@ php -S 127.0.0.1:18892 -t "$checkout" "$checkout/index.php"
 
 For production, use a dedicated HTTPS origin and route GET /pay/checkout/{key}/ and /pay/status/{key}/ to public/index.php. Pass these environment variables to PHP. Set SP_MODE=live and use a new private database. Disable response rewriting, caching and access logging of checkout keys. Rate-limit public requests. Never expose the parent folder or use a development server in production.
 
-## Upgrade to 0.1.1
+## Upgrade to 0.1.2
+
+Replace the bundled checkout HTML, purge cached copies and reload old tabs. The checkout verifies the chain, account and order before asking the wallet to send. If the wallet rejects the request, the checkout checks the order again. A timeout or a transaction hash requires reconciliation. Do not clear browser data to trigger another payment. Same-origin tabs share a lock in the same browser profile. Use one tab and device per order. Keep browser storage enabled. Older browsers without Web Locks or IndexedDB cannot send through this wallet button.
 
 **Live checkout requires an order check.** Before deploying, set SP_ORDER_GUARD to the absolute path of a trusted PHP file outside the web root. Return a callable that reads your current order from the store database on every call. The checkout checks before and after network verification and before copying the address or submitting a payment. An absent live guard, a failed lookup, an exception or a result other than boolean true blocks the payment address. Test mode allows a missing guard for standalone trials.
 
