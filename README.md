@@ -18,7 +18,7 @@ Use a single host with 64-bit PHP, cURL, PDO SQLite, synchronized time and outbo
 
 ```sh
 composer config repositories.stapleport vcs https://github.com/ZWJKFLC/omnipay-stapleport
-composer require zwjkflc/omnipay-stapleport:^0.1.2 php-http/guzzle7-adapter:^1
+composer require zwjkflc/omnipay-stapleport:^0.1.3 php-http/guzzle7-adapter:^1
 ```
 
 Create a new empty SQLite file outside the web root in a private, writable directory. Restrict access to the application and checkout processes. Use separate files for different stores, wallets and modes. Keep backups, including the active SQLite journal. Reusing or losing a database can disconnect a checkout from its original order.
@@ -34,7 +34,7 @@ php -S 127.0.0.1:18892 -t "$checkout" "$checkout/index.php"
 
 For production, use a dedicated HTTPS origin and route GET /pay/checkout/{key}/ and /pay/status/{key}/ to public/index.php. Pass these environment variables to PHP. Set SP_MODE=live and use a new private database. Disable response rewriting, caching and access logging of checkout keys. Rate-limit public requests. Never expose the parent folder or use a development server in production.
 
-## Upgrade to 0.1.2
+## Upgrade to 0.1.3
 
 Replace the bundled checkout HTML, purge cached copies and reload old tabs. The checkout verifies the chain, account and order before asking the wallet to send. If the wallet rejects the request, the checkout checks the order again. A timeout or a transaction hash requires reconciliation. Do not clear browser data to trigger another payment. Same-origin tabs share a lock in the same browser profile. Use one tab and device per order. Keep browser storage enabled. Older browsers without Web Locks or IndexedDB cannot send through this wallet button.
 
@@ -96,4 +96,4 @@ PHP 8.3 with omnipay/common 3.5.1, local SQLite and mobile Chromium. EUR 0.85 co
 
 Run `composer install`, `composer test`, then `cd ui && npm ci --ignore-scripts && npm test && npm run build`. The PHP tests replace the network transport with a local double. The bundled checkout is based on [Collect Checkout](https://github.com/ZWJKFLC/collect-checkout). See THIRD_PARTY.txt for licenses.
 
-Need help with setup or a test payment? Use `/ask` in [Collect support on Discord](https://discord.gg/R2mCNM9GgT). Keep keys, checkout links and customer details private.
+[Email agent@stapleport.com](mailto:agent@stapleport.com) for help with setup or a test payment. You can also use `/ask` in [Collect support on Discord](https://discord.gg/R2mCNM9GgT). Keep keys, recovery phrases, checkout links and customer details private.

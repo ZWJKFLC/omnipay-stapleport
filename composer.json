@@ -2,6 +2,7 @@
     "name": "zwjkflc/omnipay-stapleport",
     "description": "Stapleport Collect gateway for Omnipay 3 with a self-hosted checkout",
     "license": "ISC",
+    "support": {"email": "agent@stapleport.com"},
     "require": {
         "php": "^8.2",
         "ext-curl": "*",
